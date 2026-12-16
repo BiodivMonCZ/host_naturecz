@@ -399,6 +399,8 @@ load_stanoviste_inputs <- function(
 
     paseky_raw <- readr::read_csv2(
       paseky_file,
+      col_types = readr::cols(SITECODE = readr::col_character(),
+                             HABITAT_CODE = readr::col_character()),
       show_col_types = FALSE
     )
 

@@ -25,6 +25,49 @@
 #   batch$log
 
 
+# Pro každou EVL použijeme stejnou obálku jako pro VMB, včetně všech částí.
+# Neznámé lokality nadále hlásí stanoviste_site_data() v logu jednotlivých cílů.
+stanoviste_species_subset <- function(data, tables, site_codes) {
+  base::sys.source(
+    base::file.path(data$vmb_root, "R/00_config/make_wkt_site.R"),
+    envir = base::environment()
+  )
+  sites <- data$site
+  rows <- base::which(sites$SITECODE %in% site_codes)
+  groups <- base::split(rows, sites$SITECODE[rows], drop = TRUE)
+  boxes <- base::lapply(groups, function(idx) {
+    wkt <- make_wkt_site(sites[idx, , drop = FALSE], buffer_m = 500)
+    sf::st_bbox(sf::st_as_sfc(wkt, crs = 5514))
+  })
+
+  # Porovnáváme jen souřadnice. Výběr z původní vrstvy zachová CRS, pořadí
+  # a opakované nálezy. Překryvy obálek žádný řádek nezdvojí.
+  filter_points <- function(layer) {
+    if (base::nrow(layer) == 0L) return(layer)
+    geom <- sf::st_geometry(layer)
+    base::stopifnot(!base::is.na(sf::st_crs(geom)),
+                    base::all(sf::st_geometry_type(geom) == "POINT"))
+    if (!base::isTRUE(sf::st_crs(geom) == sf::st_crs(5514))) {
+      geom <- sf::st_transform(geom, 5514)
+    }
+    xy <- sf::st_coordinates(geom)
+    base::stopifnot(base::nrow(xy) == base::nrow(layer))
+    x <- xy[, "X"]
+    y <- xy[, "Y"]
+    keep <- base::rep(FALSE, base::nrow(layer))
+    for (bb in boxes) {
+      keep <- keep | (x >= bb[["xmin"]] & x <= bb[["xmax"]] &
+                      y >= bb[["ymin"]] & y <= bb[["ymax"]])
+    }
+    layer[base::which(keep), , drop = FALSE]
+  }
+
+  for (name in base::c("red_list_species", "invasive_species", "expansive_species")) {
+    tables[[name]] <- filter_points(tables[[name]])
+  }
+  tables
+}
+
 stanoviste_batch <- function(
     targets,
     data,
@@ -208,6 +251,13 @@ stanoviste_batch <- function(
   # 3. Jedna kombinace site x habitat
   # ---------------------------------------------------------------------------
   
+  # Před vytvořením workerů zmenšíme jen lokální kopii tabulek pro tuto dávku.
+  # Při dalším spuštění tak zůstávají dostupné nálezy z ostatních lokalit.
+  if (!base::is.null(data$vmb_root)) {
+    tables <- stanoviste_species_subset(data, tables, targets_run$SITECODE)
+    base::invisible(base::gc())
+  }
+
   run_one <- function(i, site_data) {
     
     if (!base::requireNamespace(
