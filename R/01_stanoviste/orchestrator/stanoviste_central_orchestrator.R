@@ -239,7 +239,9 @@ stanoviste_eval <- function(
       vmb = data$vmb,
       site = data$site,
       paseky = paseky,
-      minimisize = tables$minimisize,
+      # Konfigurace a hodnocení používají ha, prostorový výpočet porovnává plochy v m².
+      minimisize = tables$minimisize |>
+        dplyr::mutate(MINIMISIZE = MINIMISIZE * 10000),
       czechia_line = data$czechia_line
     )
   )
